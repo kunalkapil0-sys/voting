@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cast your vote – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <p><a href="/elections.html">← All elections</a></p>
+    <h1 id="title">Loading…</h1>
+    <p class="lead" id="desc"></p>
+    <div id="msg" class="msg" role="alert"></div>
+
+    <form id="ballot" hidden>
+      <fieldset style="border:none;padding:0;margin:0">
+        <legend><h2>Choose one candidate</h2></legend>
+        <div id="candidates" class="grid"></div>
+      </fieldset>
+      <div class="actions"><button type="submit" id="submit">Submit my vote</button></div>
+      <p class="muted">Your vote is encrypted and stored separately from your identity. You can only vote once.</p>
+    </form>
+
+    <section id="done" class="card" hidden aria-live="polite">
+      <h2>✓ Your vote has been recorded</h2>
+      <p>Keep this receipt code. You can use it on the Elections page to check that your ballot was counted.</p>
+      <p class="receipt" id="receipt"></p>
+      <div class="actions"><a class="button" id="results-link" href="#">See live results</a></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    (async () => {
+      const id = param('id');
+      const msg = document.getElementById('msg');
+      await loadUser(['voter']);
+
+      let election;
+      try {
+        ({ election } = await api(`/api/elections/${encodeURIComponent(id)}`));
+      } catch (err) {
+        document.getElementById('title').textContent = 'Election not found';
+        return;
+      }
+
+      document.title = `${election.title} – Online Voting System`;
+      document.getElementById('title').textContent = election.title;
+      document.getElementById('desc').textContent = election.description;
+      document.getElementById('results-link').href = `/results.html?id=${election.id}`;
+
+      if (election.hasVoted) {
+        showMsg(msg, 'You have already voted in this election.', 'ok');
+        return;
+      }
+      if (election.status !== 'open') {
+        showMsg(msg, 'This election is not open for voting.', 'warn');
+        return;
+      }
+
+      document.getElementById('candidates').innerHTML = election.candidates.map((c) => `
+        <label class="candidate" for="c${c.id}">
+          <input type="radio" name="candidate" id="c${c.id}" value="${c.id}" required>
+          ${avatar(c)}
+          <span>
+            <strong style="font-size:1.1rem">${esc(c.name)}</strong>
+            ${c.party ? `<span class="muted"> · ${esc(c.party)}</span>` : ''}
+            ${c.manifesto ? `<p style="font-weight:400">${esc(c.manifesto)}</p>` : ''}
+          </span>
+        </label>`).join('');
+      const form = document.getElementById('ballot');
+      form.hidden = false;
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const chosen = form.querySelector('input[name="candidate"]:checked');
+        if (!chosen) return showMsg(msg, 'Please choose a candidate.');
+        const name = election.candidates.find((c) => String(c.id) === chosen.value).name;
+        if (!confirm(`Vote for ${name}? You cannot change your vote afterwards.`)) return;
+
+        const button = document.getElementById('submit');
+        button.disabled = true;
+        try {
+          const res = await api(`/api/elections/${election.id}/vote`, { method: 'POST', body: { candidateId: Number(chosen.value) } });
+          form.hidden = true;
+          msg.textContent = '';
+          document.getElementById('receipt').textContent = res.receipt;
+          const done = document.getElementById('done');
+          done.hidden = false;
+          done.querySelector('h2').setAttribute('tabindex', '-1');
+          done.querySelector('h2').focus();
+        } catch (err) {
+          showMsg(msg, err.message);
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

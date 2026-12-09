@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin panel – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <h1>Admin panel</h1>
+    <p class="lead">Create elections, add candidates, then open and close voting.</p>
+    <div id="msg" class="msg" role="alert"></div>
+
+    <section class="card" aria-labelledby="new-title">
+      <h2 id="new-title">New election</h2>
+      <form id="new-election">
+        <label for="e-title">Title</label>
+        <input type="text" id="e-title" required maxlength="150">
+        <label for="e-desc">Description</label>
+        <textarea id="e-desc"></textarea>
+        <label for="e-emails">Voter pool <span class="hint">(optional: emails allowed to vote, one per line. Leave empty to allow every verified voter.)</span></label>
+        <textarea id="e-emails" placeholder="alice@example.com&#10;bob@example.com"></textarea>
+        <div class="actions"><button type="submit">Create election</button></div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="list-title">
+      <h2 id="list-title">Elections</h2>
+      <div id="elections"><p class="muted">Loading…</p></div>
+    </section>
+
+    <section class="card" aria-labelledby="users-title">
+      <h2 id="users-title">Users</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Email</th><th>Verified</th><th>Role</th></tr></thead>
+        <tbody id="users"></tbody>
+      </table></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const msg = document.getElementById('msg');
+
+    async function run(action, successText) {
+      try {
+        await action();
+        if (successText) showMsg(msg, successText, 'ok');
+        await refresh();
+      } catch (err) { showMsg(msg, err.message); }
+    }
+
+    function electionHtml(e) {
+      const editable = e.status === 'draft';
+      const candidates = e.candidates.map((c) => `
+        <li>
+          <span>${esc(c.name)}${c.party ? ` <span class="muted">· ${esc(c.party)}</span>` : ''}</span>
+          ${editable ? `<button type="button" class="secondary small" data-remove-candidate="${c.id}" aria-label="Remove ${esc(c.name)}">Remove</button>` : ''}
+        </li>`).join('');
+      const pool = e.allowedEmails ? `${e.allowedEmails.split('\n').length} allowed email(s)` : 'All verified voters';
+
+      return `
+        <div class="admin-election">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${statusBadge(e.status)} <h3 style="margin:0">${esc(e.title)}</h3>
+          </div>
+          <p class="muted" style="margin:4px 0">${esc(e.description) || 'No description.'} · Voter pool: ${esc(pool)}</p>
+          <strong>Candidates (${e.candidates.length})</strong>
+          <ul class="candidate-list">${candidates || '<li class="muted">None yet.</li>'}</ul>
+
+          ${editable ? `
+          <details>
+            <summary>Add a candidate</summary>
+            <form data-add-candidate="${e.id}">
+              <label for="cn${e.id}">Name</label>
+              <input type="text" id="cn${e.id}" name="name" required maxlength="100">
+              <label for="cp${e.id}">Party / group <span class="hint">(optional)</span></label>
+              <input type="text" id="cp${e.id}" name="party" maxlength="100">
+              <label for="cm${e.id}">Manifesto <span class="hint">(optional)</span></label>
+              <textarea id="cm${e.id}" name="manifesto"></textarea>
+              <label for="cu${e.id}">Photo URL <span class="hint">(optional, https://…)</span></label>
+              <input type="url" id="cu${e.id}" name="photoUrl">
+              <div class="actions"><button type="submit" class="small">Add candidate</button></div>
+            </form>
+          </details>` : ''}
+
+          <div class="actions">
+            ${e.status === 'draft' ? `<button type="button" class="small" data-status="${e.id}" data-to="open">Open voting</button>
+              <button type="button" class="danger small" data-delete="${e.id}">Delete</button>` : ''}
+            ${e.status === 'open' ? `<button type="button" class="danger small" data-status="${e.id}" data-to="closed">Close voting</button>` : ''}
+            ${e.status !== 'draft' ? `<a class="button secondary small" href="/results.html?id=${e.id}">Results</a>` : ''}
+          </div>
+        </div>`;
+    }
+
+    async function refresh() {
+      const [{ elections }, { users }] = await Promise.all([api('/api/elections'), api('/api/admin/users')]);
+      document.getElementById('elections').innerHTML =
+        elections.map(electionHtml).join('') || '<p class="muted">No elections yet. Create one above.</p>';
+
+      document.getElementById('users').innerHTML = users.map((u) => `
+        <tr>
+          <td>${esc(u.name)}</td>
+          <td>${esc(u.email)}</td>
+          <td>${u.verified ? 'Yes' : 'No'}</td>
+          <td>${u.role === 'admin' ? 'admin' : `
+            <label class="sr-only" for="role${u.id}" style="position:absolute;left:-999px">Role for ${esc(u.email)}</label>
+            <select id="role${u.id}" data-role-user="${u.id}">
+              <option value="voter"${u.role === 'voter' ? ' selected' : ''}>voter</option>
+              <option value="observer"${u.role === 'observer' ? ' selected' : ''}>observer</option>
+            </select>`}
+          </td>
+        </tr>`).join('');
+    }
+
+    document.getElementById('new-election').addEventListener('submit', (e) => {
+      e.preventDefault();
+      run(async () => {
+        await api('/api/admin/elections', {
+          method: 'POST',
+          body: {
+            title: document.getElementById('e-title').value,
+            description: document.getElementById('e-desc').value,
+            allowedEmails: document.getElementById('e-emails').value,
+          },
+        });
+        e.target.reset();
+      }, 'Election created as a draft. Add candidates, then open voting.');
+    });
+
+    // One listener handles all the buttons and forms inside the list.
+    document.getElementById('elections').addEventListener('click', (e) => {
+      const t = e.target;
+      if (t.dataset.status) {
+        const verb = t.dataset.to === 'open' ? 'Open voting for this election? Candidates can no longer be changed.' : 'Close voting? This cannot be undone.';
+        if (confirm(verb)) run(() => api(`/api/admin/elections/${t.dataset.status}/status`, { method: 'POST', body: { status: t.dataset.to } }), 'Election updated.');
+      } else if (t.dataset.delete) {
+        if (confirm('Delete this draft election?')) run(() => api(`/api/admin/elections/${t.dataset.delete}`, { method: 'DELETE' }), 'Election deleted.');
+      } else if (t.dataset.removeCandidate) {
+        run(() => api(`/api/admin/candidates/${t.dataset.removeCandidate}`, { method: 'DELETE' }), 'Candidate removed.');
+      }
+    });
+
+    document.getElementById('elections').addEventListener('submit', (e) => {
+      if (!e.target.dataset.addCandidate) return;
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.target));
+      run(() => api(`/api/admin/elections/${e.target.dataset.addCandidate}/candidates`, { method: 'POST', body }), 'Candidate added.');
+    });
+
+    document.getElementById('users').addEventListener('change', (e) => {
+      const id = e.target.dataset.roleUser;
+      if (id) run(() => api(`/api/admin/users/${id}/role`, { method: 'POST', body: { role: e.target.value } }), 'Role updated.');
+    });
+
+    loadUser(['admin']).then(refresh);
+  </script>
+</body>
+</html>

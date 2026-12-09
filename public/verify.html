@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify your email – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <div class="auth-wrap">
+      <h1>Verify your email</h1>
+      <p class="lead">We sent a 6-digit code to <strong id="email"></strong>. Enter it to unlock voting.</p>
+
+      <div class="card">
+        <div id="demo" class="msg warn"></div>
+        <div id="msg" class="msg" role="alert"></div>
+        <form id="form">
+          <label for="code">Verification code</label>
+          <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+          <div class="actions">
+            <button type="submit">Verify</button>
+            <button type="button" class="secondary" id="resend">Send a new code</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const msg = document.getElementById('msg');
+    const demo = document.getElementById('demo');
+
+    function showDemo(code) {
+      if (code) demo.textContent = `Demo mode (no email server): your code is ${code}. It is also printed in the server console.`;
+    }
+
+    loadUser(['voter']).then((user) => {
+      if (user.verified) { location.href = '/elections.html'; return; }
+      document.getElementById('email').textContent = user.email;
+      showDemo(sessionStorage.getItem('demoOtp'));
+      sessionStorage.removeItem('demoOtp');
+    });
+
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/verify', { method: 'POST', body: { code: document.getElementById('code').value } });
+        showMsg(msg, 'Email verified! Taking you to the elections…', 'ok');
+        setTimeout(() => (location.href = '/elections.html'), 900);
+      } catch (err) { showMsg(msg, err.message); }
+    });
+
+    document.getElementById('resend').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/resend-otp', { method: 'POST' });
+        showMsg(msg, 'A new code has been sent.', 'ok');
+        showDemo(res.demoOtp);
+      } catch (err) { showMsg(msg, err.message); }
+    });
+  </script>
+</body>
+</html>

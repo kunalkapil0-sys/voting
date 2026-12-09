@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Online Voting System – Sign in</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/">🗳️ Online Voting</a></div></header>
+
+  <main id="main">
+    <div class="auth-wrap">
+      <h1>Welcome</h1>
+      <p class="lead">Sign in to vote, manage elections, or observe results.</p>
+
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-login" aria-selected="true" aria-controls="login-form">Log in</button>
+          <button type="button" role="tab" id="tab-register" aria-selected="false" aria-controls="register-form">Register</button>
+        </div>
+
+        <div id="msg" class="msg" role="alert"></div>
+
+        <form id="login-form" role="tabpanel" aria-labelledby="tab-login">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" autocomplete="email" required>
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" autocomplete="current-password" required>
+          <div class="actions"><button type="submit">Log in</button></div>
+        </form>
+
+        <form id="register-form" role="tabpanel" aria-labelledby="tab-register" hidden>
+          <label for="reg-name">Full name</label>
+          <input type="text" id="reg-name" autocomplete="name" required>
+          <label for="reg-email">Email</label>
+          <input type="email" id="reg-email" autocomplete="email" required>
+          <label for="reg-password">Password <span class="hint">(at least 8 characters)</span></label>
+          <input type="password" id="reg-password" autocomplete="new-password" minlength="8" required>
+          <div class="actions"><button type="submit">Create account</button></div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const msg = document.getElementById('msg');
+    const forms = { login: document.getElementById('login-form'), register: document.getElementById('register-form') };
+
+    function showTab(name) {
+      for (const key of Object.keys(forms)) {
+        forms[key].hidden = key !== name;
+        document.getElementById(`tab-${key}`).setAttribute('aria-selected', String(key === name));
+      }
+      msg.textContent = '';
+    }
+    document.getElementById('tab-login').onclick = () => showTab('login');
+    document.getElementById('tab-register').onclick = () => showTab('register');
+
+    // Already logged in? Go straight to the elections.
+    api('/api/me').then(({ user }) => { if (user) location.href = '/elections.html'; });
+
+    forms.login.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/login', {
+          method: 'POST',
+          body: { email: document.getElementById('login-email').value, password: document.getElementById('login-password').value },
+        });
+        location.href = res.role === 'voter' && !res.verified ? '/verify.html' : '/elections.html';
+      } catch (err) { showMsg(msg, err.message); }
+    });
+
+    forms.register.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/register', {
+          method: 'POST',
+          body: {
+            name: document.getElementById('reg-name').value,
+            email: document.getElementById('reg-email').value,
+            password: document.getElementById('reg-password').value,
+          },
+        });
+        if (res.demoOtp) sessionStorage.setItem('demoOtp', res.demoOtp);
+        location.href = '/verify.html';
+      } catch (err) { showMsg(msg, err.message); }
+    });
+  </script>
+</body>
+</html>

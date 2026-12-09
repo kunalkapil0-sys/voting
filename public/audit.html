@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <h1>Audit log</h1>
+    <p class="lead">Every important action is recorded here. Each entry's hash includes the previous entry's hash, so any edit or deletion breaks the chain. Votes are logged without the choice.</p>
+    <div id="chain" class="msg" role="status"></div>
+    <div class="actions" style="margin-bottom:16px"><button type="button" class="secondary" id="refresh">Refresh</button></div>
+
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Time</th><th>Who</th><th>Action</th><th>Details</th><th>Hash</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    async function load() {
+      const { chain, entries } = await api('/api/audit');
+      const box = document.getElementById('chain');
+      if (chain.valid) showMsg(box, `✓ Chain intact: all ${chain.entries} entries verified. No tampering detected.`, 'ok');
+      else showMsg(box, `⚠ Chain broken at entry #${chain.brokenAt}. The log may have been tampered with.`, 'err');
+
+      document.getElementById('rows').innerHTML = entries.map((e) => {
+        const details = e.details === '{}' ? '' : esc(e.details);
+        return `<tr>
+          <td>${e.id}</td>
+          <td>${esc(new Date(e.created_at).toLocaleString())}</td>
+          <td>${esc(e.actor)}</td>
+          <td>${esc(e.action.replace(/_/g, ' '))}</td>
+          <td><code>${details}</code></td>
+          <td><code title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</code></td>
+        </tr>`;
+      }).join('');
+    }
+    document.getElementById('refresh').addEventListener('click', load);
+    loadUser(['admin', 'observer']).then(load);
+  </script>
+</body>
+</html>

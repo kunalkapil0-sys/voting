@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Results – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <p><a href="/elections.html">← All elections</a></p>
+    <h1 id="title">Loading…</h1>
+    <p class="lead" id="live"></p>
+
+    <div class="stats">
+      <div class="stat"><div class="muted">Votes cast</div><div class="num" id="total">–</div></div>
+      <div class="stat"><div class="muted">Eligible voters</div><div class="num" id="eligible">–</div></div>
+      <div class="stat"><div class="muted">Turnout</div><div class="num" id="turnout">–</div></div>
+    </div>
+
+    <section class="card" aria-labelledby="bars-title">
+      <h2 id="bars-title">Votes by candidate</h2>
+      <div id="bars" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    function render(r) {
+      document.title = `Results: ${r.title} – Online Voting System`;
+      document.getElementById('title').textContent = `Results: ${r.title}`;
+      document.getElementById('live').innerHTML = r.status === 'open'
+        ? `<span class="live-dot" aria-hidden="true"></span>Live: updates automatically as votes come in. Last update ${new Date(r.updatedAt).toLocaleTimeString()}.`
+        : r.status === 'closed' ? 'This election is closed. These are the final results.' : 'This election has not opened yet.';
+
+      document.getElementById('total').textContent = r.totalVotes;
+      document.getElementById('eligible').textContent = r.eligibleVoters;
+      document.getElementById('turnout').textContent =
+        r.eligibleVoters ? `${Math.round((r.totalVotes / r.eligibleVoters) * 100)}%` : '–';
+
+      const max = Math.max(0, ...r.candidates.map((c) => c.votes));
+      const sorted = [...r.candidates].sort((a, b) => b.votes - a.votes);
+      document.getElementById('bars').innerHTML = sorted.map((c) => {
+        const pct = r.totalVotes ? Math.round((c.votes / r.totalVotes) * 100) : 0;
+        const leader = max > 0 && c.votes === max;
+        return `
+          <div class="bar-row${leader ? ' leader' : ''}">
+            <div class="bar-head">
+              <span><strong>${esc(c.name)}</strong>${c.party ? ` <span class="muted">· ${esc(c.party)}</span>` : ''}${leader ? (r.status === 'closed' ? ' 🏆' : ' <span class="muted">(leading)</span>') : ''}</span>
+              <span>${c.votes} vote${c.votes === 1 ? '' : 's'} (${pct}%)</span>
+            </div>
+            <div class="bar-track" role="img" aria-label="${esc(c.name)}: ${c.votes} votes, ${pct} percent">
+              <div class="bar-fill" style="width:${pct}%"></div>
+            </div>
+          </div>`;
+      }).join('') || '<p class="muted">No candidates.</p>';
+    }
+
+    (async () => {
+      await loadUser();
+      const id = param('id');
+      try {
+        render(await api(`/api/elections/${encodeURIComponent(id)}/results`));
+      } catch (err) {
+        document.getElementById('title').textContent = 'Election not found';
+        return;
+      }
+      // Live updates from the server (Server-Sent Events).
+      const source = new EventSource(`/api/elections/${encodeURIComponent(id)}/stream`);
+      source.onmessage = (event) => render(JSON.parse(event.data));
+    })();
+  </script>
+</body>
+</html>

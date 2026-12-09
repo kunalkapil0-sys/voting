@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elections – Online Voting System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site"><div class="inner"><a class="brand" href="/elections.html">🗳️ Online Voting</a><nav id="nav" aria-label="Main"></nav></div></header>
+
+  <main id="main">
+    <h1>Elections</h1>
+    <p class="lead" id="lead"></p>
+    <div id="banner"></div>
+    <div id="list" class="grid" aria-live="polite"><p class="muted">Loading…</p></div>
+
+    <section class="card" style="margin-top: 28px" aria-labelledby="receipt-title">
+      <h2 id="receipt-title">Check a vote receipt</h2>
+      <p class="muted">After voting you get a receipt code. Enter it here to confirm your ballot was recorded. The receipt never shows who you voted for.</p>
+      <form id="receipt-form">
+        <label for="receipt-code">Receipt code</label>
+        <input type="text" id="receipt-code" placeholder="XXXX-XXXX-XXXX" required>
+        <div class="actions"><button type="submit">Check</button></div>
+      </form>
+      <div id="receipt-msg" class="msg" role="status"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    (async () => {
+      const user = await loadUser();
+      const lead = document.getElementById('lead');
+      lead.textContent = {
+        voter: 'Choose an open election to cast your vote, or follow live results.',
+        admin: 'All elections, including drafts. Manage them in the Admin panel.',
+        observer: 'You can follow live results and the audit log. Observers cannot vote.',
+      }[user.role];
+
+      if (user.role === 'voter' && !user.verified) {
+        document.getElementById('banner').innerHTML =
+          '<div class="msg warn">You need to <a href="/verify.html">verify your email</a> before you can vote.</div>';
+      }
+
+      const { elections } = await api('/api/elections');
+      const list = document.getElementById('list');
+      if (!elections.length) {
+        list.innerHTML = '<p class="muted">There are no elections yet.</p>';
+        return;
+      }
+      list.innerHTML = elections.map((e) => {
+        let action = '';
+        if (user.role === 'voter' && e.status === 'open' && !e.hasVoted) {
+          action = `<a class="button" href="/election.html?id=${e.id}">Vote now</a>`;
+        }
+        const results = e.status !== 'draft'
+          ? `<a class="button secondary" href="/results.html?id=${e.id}">${e.status === 'open' ? 'Live results' : 'Final results'}</a>`
+          : '';
+        return `
+          <article class="card" style="margin:0">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              ${statusBadge(e.status)}
+              ${e.hasVoted ? '<span class="badge voted">✓ You voted</span>' : ''}
+            </div>
+            <h2>${esc(e.title)}</h2>
+            <p class="muted">${esc(e.description) || 'No description.'}</p>
+            <p class="muted">${e.candidates.length} candidate${e.candidates.length === 1 ? '' : 's'}</p>
+            <div class="actions">${action}${results}</div>
+          </article>`;
+      }).join('');
+    })();
+
+    document.getElementById('receipt-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const out = document.getElementById('receipt-msg');
+      try {
+        const code = document.getElementById('receipt-code').value.trim();
+        const res = await api(`/api/receipts/${encodeURIComponent(code)}`);
+        if (res.found) showMsg(out, `✓ This ballot was recorded in "${res.electionTitle}".`, 'ok');
+        else showMsg(out, 'No ballot found with that receipt code.', 'err');
+      } catch (err) { showMsg(out, err.message); }
+    });
+  </script>
+</body>
+</html>
